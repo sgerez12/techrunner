@@ -160,7 +160,6 @@
           ok: false,
           text: "Use Left-Click on a computer, or Tap on a tablet!"
         };
-        if (runState.phase === "DECODE") renderRunnerScreen();
       }
     });
 
@@ -249,9 +248,7 @@
         starsEarned: 0,
         phase: "GUIDE",
         timeLeft: 32,
-        collectedLetters: [],
-        scrambledPool: [],
-        decodedInput: [],
+        orbsCaught: 0,
         feedback: null,
         done: false,
         gameOver: false
@@ -259,41 +256,44 @@
       renderApp();
     }
 
-    // ==================== 3 HIGH-DIFFICULTY TIMED BOSS LEVELS ====================
+    // ==================== 3 HIGH-DIFFICULTY TIMED ARCADE LEVELS ====================
     const RUNNER_LEVELS = [
       {
         title: "Level 1: Hardware Overclock",
-        hint: "Jump over ground hazards ⚡🔥 and grab all 4 Letter Orbs before the 32s timer hits 0!",
-        clue: "Clue: Information stored and processed by a computer (4 letters)",
-        word: "DATA",
+        hint: "Jump over ground hazards 👾🔥⚡ and catch all 8 Energy Orbs before the 32s timer hits 0!",
+        targetOrbs: 8,
         timeLimit: 32,
-        speed: 340,
-        spawnGapMin: 1.05,
-        spawnGapMax: 1.45,
+        speed: 355,
+        spawnGapMin: 0.85,
+        spawnGapMax: 1.22,
+        orbGapMin: 0.95,
+        orbGapMax: 1.35,
         allowAerial: false,
         allowDouble: false
       },
       {
         title: "Level 2: High-Speed Logic Loop",
-        hint: "Watch out! Hover-Drones 🛸 fly overhead—DO NOT jump into them! Grab 5 orbs in 34s!",
-        clue: "Clue: Code blocks that repeat instructions over and over (5 letters)",
-        word: "LOOPS",
+        hint: "Watch out! Hover-Drones 🛸 fly overhead—stay low under them! Catch 11 Energy Orbs in 34s!",
+        targetOrbs: 11,
         timeLimit: 34,
-        speed: 410,
-        spawnGapMin: 0.92,
-        spawnGapMax: 1.30,
+        speed: 425,
+        spawnGapMin: 0.76,
+        spawnGapMax: 1.12,
+        orbGapMin: 0.85,
+        orbGapMax: 1.22,
         allowAerial: true,
         allowDouble: false
       },
       {
         title: "Level 3: Master Firewall Boss",
-        hint: "MAX SPEED! Double hazards + Hover-Drones! Grab all 6 orbs in 36s to crack the final code!",
-        clue: "Clue: Writing step-by-step instructions for a computer to follow (6 letters)",
-        word: "CODING",
+        hint: "MAX SPEED! Double hazards + Hover-Drones! Catch 14 Energy Orbs in 36s to beat the final stage!",
+        targetOrbs: 14,
         timeLimit: 36,
-        speed: 475,
-        spawnGapMin: 0.85,
-        spawnGapMax: 1.20,
+        speed: 490,
+        spawnGapMin: 0.70,
+        spawnGapMax: 1.04,
+        orbGapMin: 0.78,
+        orbGapMax: 1.12,
         allowAerial: true,
         allowDouble: true
       }
@@ -305,9 +305,7 @@
       starsEarned: savedAttempt ? savedAttempt.starsEarned : 0,
       phase: "GUIDE",
       timeLeft: 32,
-      collectedLetters: [],
-      scrambledPool: [],
-      decodedInput: [],
+      orbsCaught: 0,
       feedback: null,
       done: savedAttempt ? savedAttempt.done : false,
       gameOver: savedAttempt ? savedAttempt.gameOver : false
@@ -328,24 +326,11 @@
       grounded: true,
       obstacles: [],
       orbs: [],
-      nextSpawnTimer: 0.8,
-      nextOrbTimer: 1.4,
-      nextLetterIdx: 0,
+      nextSpawnTimer: 0.65,
+      nextOrbTimer: 0.85,
       lastTs: 0,
       invulnFlash: 0
     };
-
-    function shuffleArray(arr) {
-      const copy = [...arr];
-      for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
-      }
-      if (copy.join("") === arr.join("") && copy.length > 1) {
-        [copy[0], copy[1]] = [copy[1], copy[0]];
-      }
-      return copy;
-    }
 
     function startLevelRun(idx) {
       stopLoop();
@@ -353,9 +338,7 @@
       runState.levelIdx = idx;
       runState.phase = "RUNNING";
       runState.timeLeft = lvl.timeLimit;
-      runState.collectedLetters = [];
-      runState.scrambledPool = [];
-      runState.decodedInput = [];
+      runState.orbsCaught = 0;
       runState.feedback = null;
 
       sim = {
@@ -364,9 +347,8 @@
         grounded: true,
         obstacles: [],
         orbs: [],
-        nextSpawnTimer: 0.75,
-        nextOrbTimer: 1.25,
-        nextLetterIdx: 0,
+        nextSpawnTimer: 0.65,
+        nextOrbTimer: 0.85,
         lastTs: 0,
         invulnFlash: 0
       };
@@ -425,7 +407,7 @@
 
     function spawnObstacle(lvl) {
       const roll = Math.random();
-      if (lvl.allowAerial && roll < 0.36) {
+      if (lvl.allowAerial && roll < 0.38) {
         sim.obstacles.push({
           x: W + 30,
           y: GROUND_Y - PLAYER_H - 22,
@@ -434,7 +416,7 @@
           icon: "🛸",
           kind: "AERIAL"
         });
-      } else if (lvl.allowDouble && roll > 0.72) {
+      } else if (lvl.allowDouble && roll > 0.68) {
         const icons = ["👾", "🔥", "⚡"];
         const ic = icons[Math.floor(Math.random() * icons.length)];
         sim.obstacles.push({
@@ -459,20 +441,22 @@
       }
     }
 
-    function spawnOrb(lvl) {
-      if (sim.nextLetterIdx >= lvl.word.length) return;
-      const activeOrbs = sim.orbs.length;
-      if (runState.collectedLetters.length + activeOrbs >= lvl.word.length) return;
-
-      const letter = lvl.word[sim.nextLetterIdx];
-      sim.nextLetterIdx += 1;
-
+    function spawnOrb() {
+      const orbTypes = [
+        { icon: "💎", fill: "#fef3c7", stroke: "#d97706" },
+        { icon: "🔋", fill: "#d1fae5", stroke: "#059669" },
+        { icon: "💾", fill: "#e0f2fe", stroke: "#0284c7" }
+      ];
+      const pick = orbTypes[Math.floor(Math.random() * orbTypes.length)];
       const highOrb = Math.random() < 0.55;
+
       sim.orbs.push({
         x: W + 40,
         y: highOrb ? GROUND_Y - 96 : GROUND_Y - 40,
         r: 18,
-        letter: letter
+        icon: pick.icon,
+        fill: pick.fill,
+        stroke: pick.stroke
       });
     }
 
@@ -517,8 +501,8 @@
 
       sim.nextOrbTimer -= dt;
       if (sim.nextOrbTimer <= 0) {
-        spawnOrb(lvl);
-        sim.nextOrbTimer = 2.1;
+        spawnOrb();
+        sim.nextOrbTimer = lvl.orbGapMin + Math.random() * (lvl.orbGapMax - lvl.orbGapMin);
       }
 
       const pBox = {
@@ -554,7 +538,7 @@
 
       for (let i = sim.orbs.length - 1; i >= 0; i--) {
         const orb = sim.orbs[i];
-        orb.x -= lvl.speed * 0.92 * dt;
+        orb.x -= lvl.speed * 0.94 * dt;
 
         const cx = PLAYER_X + PLAYER_W / 2;
         const cy = sim.py + PLAYER_H / 2;
@@ -562,38 +546,42 @@
 
         if (dist <= orb.r + 22) {
           playTone("orb");
-          runState.collectedLetters.push(orb.letter);
+          runState.orbsCaught += 1;
           sim.orbs.splice(i, 1);
 
           const orbCounterEl = document.getElementById("orbCounter");
           if (orbCounterEl) {
-            orbCounterEl.textContent = `💠 Orbs: ${runState.collectedLetters.length}/${lvl.word.length}`;
+            orbCounterEl.textContent = `💠 Orbs: ${runState.orbsCaught}/${lvl.targetOrbs}`;
           }
 
-          if (runState.collectedLetters.length >= lvl.word.length) {
+          if (runState.orbsCaught >= lvl.targetOrbs) {
             stopLoop();
-            runState.phase = "DECODE";
-            runState.scrambledPool = shuffleArray(runState.collectedLetters).map((ch, idx) => ({
-              id: idx,
-              char: ch,
-              used: false
-            }));
-            runState.decodedInput = [];
-            runState.feedback = {
-              ok: true,
-              text: `💠 All ${lvl.word.length} Orbs Collected with ${runState.timeLeft.toFixed(1)}s left! Unscramble the CS Password!`
-            };
-            renderRunnerScreen();
+            recordLevelStar(runState.levelIdx + 1);
+
+            if (runState.levelIdx < RUNNER_LEVELS.length - 1) {
+              playTone("star");
+              runState.phase = "STAGE_CLEAR";
+              runState.feedback = {
+                ok: true,
+                text: `⭐ Stage Cleared with ${runState.timeLeft.toFixed(1)}s left! Star Earned! Loading next boss stage...`
+              };
+              renderRunnerScreen();
+              setTimeout(() => {
+                if (!runState.gameOver && !runState.done) {
+                  startLevelRun(runState.levelIdx + 1);
+                }
+              }, 1700);
+            } else {
+              playTone("star");
+              runState.done = true;
+              persistAttempt();
+              submitResultToGoogleForm();
+              renderRunnerScreen();
+            }
             return;
           }
         } else if (orb.x < -40) {
           sim.orbs.splice(i, 1);
-          sim.orbs.push({
-            x: W + 140,
-            y: Math.random() < 0.5 ? GROUND_Y - 92 : GROUND_Y - 40,
-            r: 18,
-            letter: orb.letter
-          });
         }
       }
 
@@ -626,17 +614,16 @@
       sim.orbs.forEach(orb => {
         ctx.beginPath();
         ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
-        ctx.fillStyle = "#fef3c7";
+        ctx.fillStyle = orb.fill;
         ctx.fill();
         ctx.lineWidth = 3;
-        ctx.strokeStyle = "#d97706";
+        ctx.strokeStyle = orb.stroke;
         ctx.stroke();
 
-        ctx.fillStyle = "#78350f";
-        ctx.font = "900 18px sans-serif";
+        ctx.font = "20px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("?", orb.x, orb.y + 1);
+        ctx.fillText(orb.icon, orb.x, orb.y + 1);
       });
 
       ctx.textAlign = "center";
@@ -655,72 +642,6 @@
 
       ctx.font = "36px sans-serif";
       ctx.fillText("🤖", PLAYER_X + PLAYER_W / 2, sim.py + PLAYER_H / 2);
-    }
-
-    // ==================== WORD DECODE PHASE HANDLERS ====================
-    function pickPoolLetter(poolIdx) {
-      if (runState.phase !== "DECODE") return;
-      const item = runState.scrambledPool[poolIdx];
-      if (!item || item.used) return;
-
-      playTone("tap");
-      item.used = true;
-      runState.decodedInput.push(item);
-      runState.feedback = null;
-
-      const lvl = RUNNER_LEVELS[runState.levelIdx];
-      if (runState.decodedInput.length === lvl.word.length) {
-        const attemptWord = runState.decodedInput.map(x => x.char).join("");
-        if (attemptWord === lvl.word) {
-          recordLevelStar(runState.levelIdx + 1);
-          if (runState.levelIdx < RUNNER_LEVELS.length - 1) {
-            playTone("star");
-            runState.feedback = {
-              ok: true,
-              text: `⭐ Password "${lvl.word}" Cracked! Star Earned! Loading next boss stage...`
-            };
-            renderRunnerScreen();
-            setTimeout(() => startLevelRun(runState.levelIdx + 1), 1700);
-          } else {
-            playTone("star");
-            runState.done = true;
-            persistAttempt();
-            submitResultToGoogleForm();
-            renderRunnerScreen();
-          }
-        } else {
-          runState.lives = Math.max(0, runState.lives - 1);
-          persistAttempt();
-          if (runState.lives <= 0) {
-            playTone("gameover");
-            runState.gameOver = true;
-            persistAttempt();
-            submitResultToGoogleForm();
-            renderRunnerScreen();
-          } else {
-            playTone("bonk");
-            runState.scrambledPool.forEach(p => p.used = false);
-            runState.decodedInput = [];
-            runState.feedback = {
-              ok: false,
-              text: `❌ "${attemptWord}" is not the password! Read the clue carefully! (-1 ❤️ | ${runState.lives} left)`
-            };
-            renderRunnerScreen();
-          }
-        }
-      } else {
-        renderRunnerScreen();
-      }
-    }
-
-    function undoDecodeLetter() {
-      if (runState.phase !== "DECODE" || runState.decodedInput.length === 0) return;
-      playTone("tap");
-      const last = runState.decodedInput.pop();
-      const target = runState.scrambledPool.find(p => p.id === last.id);
-      if (target) target.used = false;
-      runState.feedback = null;
-      renderRunnerScreen();
     }
 
     function renderTopBar(showRulesBtn = false) {
@@ -780,7 +701,7 @@
             <div class="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-4">
               <div class="text-3xl mb-1">⬆️ 👾🔥</div>
               <div class="text-sm font-black text-emerald-950">Jump Ground Hazards</div>
-              <p class="text-xs font-bold text-slate-600 mt-1">Tap (tablet) or Left-Click / Spacebar (computer) to leap over fires.</p>
+              <p class="text-xs font-bold text-slate-600 mt-1">Tap (tablet) or Left-Click / Spacebar (computer) to leap over hazards.</p>
             </div>
             <div class="bg-purple-50 border-2 border-purple-400 rounded-2xl p-4">
               <div class="text-3xl mb-1">🛸 ⬇️ 🤖</div>
@@ -788,9 +709,9 @@
               <p class="text-xs font-bold text-slate-600 mt-1">Hover-Drones fly high—do NOT jump into them!</p>
             </div>
             <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4">
-              <div class="text-3xl mb-1">💠 🔐 ⭐</div>
-              <div class="text-sm font-black text-amber-950">Beat Clock &amp; Decode</div>
-              <p class="text-xs font-bold text-slate-600 mt-1">Grab all orbs before 0.0s, then spell the secret CS word!</p>
+              <div class="text-3xl mb-1">💎🔋💾 ⭐</div>
+              <div class="text-sm font-black text-amber-950">Catch Tech Orbs Fast</div>
+              <p class="text-xs font-bold text-slate-600 mt-1">Grab all target Energy Orbs before 0.0s to earn each Star!</p>
             </div>
           </div>
 
@@ -841,7 +762,7 @@
               </div>
               <div class="text-6xl mb-2">⚡</div>
               <h1 class="text-2xl md:text-3xl font-extrabold text-slate-800">${STATION_TITLE}</h1>
-              <p class="text-slate-600 text-sm font-medium mt-1">Race the clock, dodge drones, and crack 3 CS passwords with <strong>3 ❤️ Lives</strong>!</p>
+              <p class="text-slate-600 text-sm font-medium mt-1">Race the clock, dodge drones, and catch Energy Orbs with <strong>3 ❤️ Lives</strong>!</p>
               <div class="mt-3 bg-sky-50 border border-sky-200 rounded-xl p-2.5 text-xs font-bold text-sky-800">
                 📱 <strong>Tablet / Touch:</strong> Tap buttons with your finger<br>
                 🖱️ <strong>Computer / Chromebook:</strong> Left-click buttons or press Spacebar
@@ -910,58 +831,6 @@
         ? `<div class="mt-3 p-3 rounded-2xl text-center font-extrabold text-sm ${runState.feedback.ok ? "bg-emerald-100 text-emerald-800 border border-emerald-300" : "bg-rose-100 text-rose-800 border border-rose-300"}">${runState.feedback.text}</div>`
         : "";
 
-      if (runState.phase === "DECODE") {
-        const slotsHTML = Array.from({ length: lvl.word.length }).map((_, i) => {
-          const item = runState.decodedInput[i];
-          return `
-            <div class="w-12 h-14 md:w-14 md:h-16 rounded-2xl border-4 flex items-center justify-center text-2xl md:text-3xl font-black ${
-              item ? "bg-amber-300 border-amber-600 text-slate-950" : "bg-slate-100 border-dashed border-slate-300 text-slate-400"
-            }">
-              ${item ? item.char : "_"}
-            </div>`;
-        }).join("");
-
-        const tilesHTML = runState.scrambledPool.map((item, idx) => `
-          <button type="button" tabindex="-1" onclick="pickPoolLetter(${idx})" ${item.used ? "disabled" : ""}
-            class="w-14 h-14 md:w-16 md:h-16 rounded-2xl border-b-4 font-black text-2xl md:text-3xl transition active:scale-95 ${
-              item.used
-                ? "bg-slate-200 border-slate-300 text-slate-400 opacity-40"
-                : "bg-emerald-500 hover:bg-emerald-600 border-emerald-700 text-white shadow-md"
-            }">
-            ${item.char}
-          </button>`).join("");
-
-        app.innerHTML = `
-          ${renderTopBar(true)}
-          <div class="bg-white rounded-3xl shadow-md p-5 md:p-7 border-4 border-amber-400 text-center">
-            <span class="inline-block bg-emerald-100 text-emerald-800 font-extrabold text-xs uppercase px-3 py-1 rounded-full mb-2">
-              🔐 Password Terminal • ${lvl.title}
-            </span>
-            <h2 class="text-xl md:text-2xl font-black text-slate-800 mb-1">Unscramble the Secret CS Word!</h2>
-            <p class="text-sm font-bold text-amber-800 bg-amber-50 border border-amber-300 inline-block px-4 py-1.5 rounded-xl mb-5">
-              ${lvl.clue}
-            </p>
-
-            <div class="flex justify-center gap-2 mb-5">
-              ${slotsHTML}
-            </div>
-
-            <div class="flex flex-wrap justify-center gap-2.5 mb-4">
-              ${tilesHTML}
-            </div>
-
-            <button type="button" tabindex="-1" onclick="undoDecodeLetter()"
-              class="text-xs font-extrabold text-rose-600 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-xl border border-rose-200">
-              ⬅️ Undo Last Letter
-            </button>
-
-            ${fbHTML}
-          </div>
-        `;
-        return;
-      }
-
-      // RUNNING PHASE
       app.innerHTML = `
         ${renderTopBar(true)}
 
@@ -972,7 +841,7 @@
           </div>
           <div class="flex items-center gap-2">
             <span id="orbCounter" class="bg-amber-100 text-amber-900 font-extrabold px-3 py-1 rounded-xl text-xs md:text-sm">
-              💠 Orbs: ${runState.collectedLetters.length}/${lvl.word.length}
+              💠 Orbs: ${runState.orbsCaught}/${lvl.targetOrbs}
             </span>
             <span id="timerReadout" class="bg-slate-800 text-amber-300 font-black px-3 py-1 rounded-xl text-xs md:text-sm">
               ⏱️ ${runState.timeLeft.toFixed(1)}s
@@ -1018,18 +887,6 @@
         if (e.code === "Space" || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
           e.preventDefault();
           triggerJump();
-        }
-      } else if (runState.phase === "DECODE") {
-        const keyChar = String(e.key || "").toUpperCase();
-        if (keyChar.length === 1 && keyChar >= "A" && keyChar <= "Z") {
-          const matchIdx = runState.scrambledPool.findIndex(p => !p.used && p.char === keyChar);
-          if (matchIdx !== -1) {
-            e.preventDefault();
-            pickPoolLetter(matchIdx);
-          }
-        } else if (e.key === "Backspace" || e.key === "Delete") {
-          e.preventDefault();
-          undoDecodeLetter();
         }
       }
     });
